@@ -1,0 +1,399 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { User, GraduationCap, Trophy, Play, CheckCircle, RefreshCcw, Keyboard, Beaker, BrainCircuit } from 'lucide-react';
+
+// --- Cấu hình dữ liệu trò chơi (Đáp án không dấu) ---
+const CROSSWORD_DATA = [
+  { id: 1, question: "Tên gọi của alkane có 1 nguyên tử Carbon?", answer: "METHANE", keyCharIndex: 4 }, // A
+  { id: 2, question: "Ở điều kiện thường, C5H12 là chất ở trạng thái nào?", answer: "LONG", keyCharIndex: 0 },    // L
+  { id: 3, question: "Ở điều kiện thường, C2H6 là chất ở trạng thái nào?", answer: "KHI", keyCharIndex: 0 },     // K
+  { id: 4, question: "Phản ứng đặc trưng của Alkane là phản ứng gì?", answer: "THE", keyCharIndex: 2 }, // E
+  { id: 5, question: "CH3(CH2)7CH3 có tên gọi là gì?", answer: "NONANE", keyCharIndex: 2 },         // N
+  { id: 6, question: "CH3CH3 có tên gọi là gì?", answer: "ETHANE", keyCharIndex: 0 },              // E
+];
+
+const App = () => {
+  const [screen, setScreen] = useState('welcome');
+  const [userData, setUserData] = useState({ name: '', class: '' });
+  
+  const [selectedRow, setSelectedRow] = useState(0);
+  const [draftAnswers, setDraftAnswers] = useState(Array(CROSSWORD_DATA.length).fill(''));
+  const [isCompleted, setIsCompleted] = useState(Array(CROSSWORD_DATA.length).fill(false));
+  const [wrongRows, setWrongRows] = useState([]);
+  
+  const audioCtx = useRef(null);
+
+  // Hàm loại bỏ dấu tiếng Việt để so sánh chính xác
+  const removeAccents = (str) => {
+    return str.normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+              .toUpperCase();
+  };
+
+  // Khởi tạo âm thanh đơn giản bằng Web Audio API
+  const playSound = (type) => {
+    try {
+      if (!audioCtx.current) audioCtx.current = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.current.createOscillator();
+      const gain = audioCtx.current.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.current.destination);
+
+      if (type === 'correct') {
+        osc.frequency.setValueAtTime(523.25, audioCtx.current.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, audioCtx.current.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.1, audioCtx.current.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.current.currentTime + 0.3);
+        osc.start(); osc.stop(audioCtx.current.currentTime + 0.3);
+      } else if (type === 'wrong') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(150, audioCtx.current.currentTime);
+        gain.gain.setValueAtTime(0.1, audioCtx.current.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.current.currentTime + 0.2);
+        osc.start(); osc.stop(audioCtx.current.currentTime + 0.2);
+      }
+    } catch (e) {
+      console.log("Audio not supported or blocked");
+    }
+  };
+
+  // Xử lý nhập liệu từ bàn phím
+  useEffect(() => {
+    if (screen !== 'game') return;
+
+    const handleKeyDown = (e) => {
+      if (isCompleted[selectedRow]) return;
+
+      if (e.key === 'Enter') {
+        checkAnswer();
+      } else if (e.key === 'Backspace') {
+        const newDrafts = [...draftAnswers];
+        newDrafts[selectedRow] = newDrafts[selectedRow].slice(0, -1);
+        setDraftAnswers(newDrafts);
+      } else if (e.key.length === 1 && /[a-zA-Z]/.test(e.key)) {
+        const newDrafts = [...draftAnswers];
+        if (newDrafts[selectedRow].length < CROSSWORD_DATA[selectedRow].answer.length) {
+          newDrafts[selectedRow] += e.key.toUpperCase();
+          setDraftAnswers(newDrafts);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [screen, selectedRow, draftAnswers, isCompleted]);
+
+  const checkAnswer = () => {
+    const input = removeAccents(draftAnswers[selectedRow].trim());
+    const correct = CROSSWORD_DATA[selectedRow].answer;
+
+    if (input === correct) {
+      playSound('correct');
+      const newDone = [...isCompleted];
+      newDone[selectedRow] = true;
+      setIsCompleted(newDone);
+
+      // Tự động chuyển sang câu chưa hoàn thành tiếp theo
+      const next = newDone.findIndex((val, idx) => !val && idx > selectedRow);
+      if (next !== -1) {
+        setSelectedRow(next);
+      } else {
+        const firstUndone = newDone.findIndex(val => !val);
+        if (firstUndone !== -1) setSelectedRow(firstUndone);
+      }
+    } else {
+      playSound('wrong');
+      setWrongRows(prev => [...prev, selectedRow]);
+      setTimeout(() => setWrongRows(prev => prev.filter(r => r !== selectedRow)), 500);
+    }
+  };
+
+  useEffect(() => {
+    if (isCompleted.length > 0 && isCompleted.every(v => v)) {
+      setTimeout(() => setScreen('win'), 800);
+    }
+  }, [isCompleted]);
+
+  if (screen === 'welcome') {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-blue-50 flex items-center justify-center p-4 font-sans">
+        <div className="bg-white rounded-3xl shadow-2xl p-8 w-full max-w-md border border-indigo-100 transform transition-all hover:shadow-indigo-200/50">
+          <div className="text-center mb-8">
+            <div className="relative inline-block">
+              <div className="absolute inset-0 bg-indigo-200 blur-2xl opacity-30 rounded-full"></div>
+              <div className="relative p-5 bg-gradient-to-tr from-indigo-600 to-blue-500 rounded-2xl mb-6 shadow-lg shadow-indigo-200">
+                <BrainCircuit className="w-12 h-12 text-white" />
+              </div>
+            </div>
+            <h1 className="text-3xl font-black text-slate-800 tracking-tight">Ô CHỮ HÓA HỌC</h1>
+            <div className="flex items-center justify-center gap-2 mt-2">
+              <span className="h-px w-8 bg-indigo-200"></span>
+              <p className="text-indigo-600 font-bold text-sm uppercase tracking-widest">Chủ đề: Alkane</p>
+              <span className="h-px w-8 bg-indigo-200"></span>
+            </div>
+          </div>
+          
+          <form onSubmit={(e) => { e.preventDefault(); if(userData.name) setScreen('game'); }} className="space-y-5">
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-slate-400 ml-1 uppercase">Họ và tên người chơi</label>
+              <div className="relative">
+                <User className="absolute left-4 top-3.5 w-5 h-5 text-slate-300" />
+                <input 
+                  required 
+                  type="text" 
+                  placeholder="Nhập tên của bạn..." 
+                  className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 outline-none transition-all" 
+                  value={userData.name} 
+                  onChange={(e) => setUserData({...userData, name: e.target.value})} 
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-slate-400 ml-1 uppercase">Lớp / Đơn vị</label>
+              <div className="relative">
+                <GraduationCap className="absolute left-4 top-3.5 w-5 h-5 text-slate-300" />
+                <input 
+                  type="text" 
+                  placeholder="Ví dụ: 11A1..." 
+                  className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-100 focus:border-indigo-500 outline-none transition-all" 
+                  value={userData.class} 
+                  onChange={(e) => setUserData({...userData, class: e.target.value})} 
+                />
+              </div>
+            </div>
+
+            <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-black py-4 rounded-2xl shadow-xl shadow-indigo-200 flex items-center justify-center gap-3 transform active:scale-[0.98] transition-all group">
+              BẮT ĐẦU TRÒ CHƠI
+              <Play className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+            </button>
+          </form>
+
+          <p className="text-center mt-6 text-[11px] text-slate-400 uppercase tracking-tighter">
+            Mẹo: Nhập đáp án không dấu để hệ thống ghi nhận chính xác
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (screen === 'win') {
+    return (
+      <div className="min-h-screen bg-indigo-600 flex items-center justify-center p-4 text-center overflow-hidden relative">
+        <div className="absolute inset-0 opacity-20">
+          <div className="absolute top-10 left-10 animate-bounce"><Beaker className="w-12 h-12 text-white" /></div>
+          <div className="absolute bottom-10 right-10 animate-pulse"><BrainCircuit className="w-16 h-16 text-white" /></div>
+        </div>
+        
+        <div className="bg-white rounded-[2.5rem] shadow-2xl p-10 max-w-lg w-full relative z-10 animate-in zoom-in duration-500">
+          <div className="w-24 h-24 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-6">
+            <Trophy className="w-12 h-12 text-yellow-500 animate-bounce" />
+          </div>
+          <h1 className="text-4xl font-black text-slate-800 mb-2">XUẤT SẮC!</h1>
+          <p className="text-lg text-slate-500 mb-8 leading-relaxed">
+            Chúc mừng bạn <span className="text-indigo-600 font-bold">{userData.name}</span> đã giải mã thành công từ khóa hàng dọc: <br/>
+            <span className="text-3xl font-black text-amber-500 tracking-widest bg-amber-50 px-6 py-2 rounded-2xl inline-block mt-2 border-2 border-amber-200">ALKENE</span>
+          </p>
+          
+          <div className="bg-indigo-50 rounded-2xl p-4 mb-8">
+             <div className="flex items-center justify-center gap-4 text-indigo-700 font-bold">
+                <CheckCircle className="w-5 h-5" />
+                Hoàn thành {CROSSWORD_DATA.length}/{CROSSWORD_DATA.length} câu hỏi
+             </div>
+          </div>
+
+          <button 
+            onClick={() => window.location.reload()} 
+            className="w-full py-4 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-2xl flex items-center justify-center gap-2 transition-all active:scale-95"
+          >
+            <RefreshCcw className="w-5 h-5" /> CHƠI LẠI
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col font-sans select-none overflow-hidden">
+      {/* Top Bar */}
+      <header className="bg-white border-b px-6 py-4 flex justify-between items-center shadow-sm sticky top-0 z-20">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 bg-gradient-to-br from-indigo-600 to-blue-500 rounded-xl flex items-center justify-center text-white font-black shadow-md shadow-indigo-100">
+            {userData.name[0]?.toUpperCase()}
+          </div>
+          <div className="hidden sm:block">
+            <h2 className="font-bold text-slate-700 leading-none">{userData.name}</h2>
+            <p className="text-[10px] text-slate-400 font-black uppercase mt-1 tracking-widest">{userData.class || 'Học viên'}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center">
+          <div className="text-[10px] font-black text-slate-400 bg-slate-100 px-3 py-1 rounded-full flex items-center gap-2">
+            <Keyboard className="w-3 h-3" /> NHẬP KHÔNG DẤU
+          </div>
+        </div>
+
+        <div className="text-right">
+           <p className="text-xs font-black text-indigo-600 bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100">
+             CÂU: {isCompleted.filter(x => x).length} / {CROSSWORD_DATA.length}
+           </p>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        
+        {/* Lưới Ô Chữ */}
+        <div className="flex-1 overflow-auto bg-slate-200/40 p-4 lg:p-8 flex items-center justify-center">
+          <div className="bg-white p-6 lg:p-12 rounded-[2rem] shadow-2xl border border-white flex flex-col gap-3 min-w-fit">
+            {CROSSWORD_DATA.map((row, rIdx) => {
+              // Căn chỉnh để từ khóa hàng dọc ALKENE thẳng hàng (giả sử cột từ khóa nằm ở index 5 trong lưới ảo)
+              // Ta dịch chuyển lề trái dựa trên keyCharIndex của mỗi câu
+              const maxKeyIndex = 5; 
+              const marginLeftValue = (maxKeyIndex - row.keyCharIndex) * 3.25;
+              
+              const isSelected = selectedRow === rIdx;
+              const isDone = isCompleted[rIdx];
+              const currentText = isDone ? row.answer : draftAnswers[rIdx];
+              const isWrong = wrongRows.includes(rIdx);
+
+              return (
+                <div 
+                  key={row.id} 
+                  onClick={() => !isDone && setSelectedRow(rIdx)}
+                  className={`flex items-center transition-all duration-300 ${isSelected ? 'scale-[1.03] z-10' : 'opacity-85'} ${isWrong ? 'animate-shake' : ''}`}
+                  style={{ marginLeft: `${marginLeftValue}rem` }}
+                >
+                  <div className={`flex gap-1.5 p-2 rounded-2xl transition-all ${isSelected ? 'bg-indigo-50/80 ring-2 ring-indigo-200 shadow-lg' : ''} ${isDone ? 'cursor-default' : 'cursor-pointer hover:bg-slate-50'}`}>
+                    {row.answer.split('').map((char, cIdx) => {
+                      const isKey = cIdx === row.keyCharIndex;
+                      const letter = currentText[cIdx] || '';
+                      const isFocused = isSelected && currentText.length === cIdx;
+
+                      return (
+                        <div 
+                          key={cIdx}
+                          className={`
+                            w-10 h-10 md:w-12 md:h-12 border-2 flex items-center justify-center text-xl md:text-2xl font-black rounded-xl transition-all duration-200
+                            ${isKey && !isDone ? 'border-amber-300 bg-amber-50/50 text-amber-600 shadow-[inset_0_0_8px_rgba(251,191,36,0.1)]' : ''}
+                            ${!isKey && !isDone ? 'border-slate-200 bg-white text-slate-700 shadow-sm' : ''}
+                            ${isDone ? 'bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-100' : ''}
+                            ${isFocused ? 'border-indigo-500 ring-2 ring-indigo-200 animate-pulse bg-white' : ''}
+                          `}
+                        >
+                          {letter}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  
+                  {isSelected && !isDone && (
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); checkAnswer(); }}
+                      className="ml-6 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black px-4 py-3 rounded-xl shadow-lg shadow-indigo-200 transform active:scale-90 transition-all"
+                    >
+                      KIỂM TRA
+                    </button>
+                  )}
+                  
+                  {isDone && (
+                    <div className="ml-4 p-2 bg-emerald-100 rounded-full">
+                       <CheckCircle className="w-5 h-5 text-emerald-600" />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Sidebar Câu hỏi */}
+        <div className="w-full lg:w-[400px] bg-white border-t lg:border-t-0 lg:border-l p-6 shadow-2xl flex flex-col z-10 overflow-hidden">
+          <div className="flex items-center gap-2 mb-6">
+             <div className="p-2 bg-indigo-50 rounded-lg"><BrainCircuit className="w-5 h-5 text-indigo-600" /></div>
+             <h2 className="text-sm font-black text-slate-800 uppercase tracking-widest">Danh sách thử thách</h2>
+          </div>
+          
+          <div className="flex-1 overflow-y-auto space-y-4 pr-2 custom-scrollbar">
+            {CROSSWORD_DATA.map((q, idx) => {
+              const isActive = selectedRow === idx;
+              const isDone = isCompleted[idx];
+              
+              return (
+                <div 
+                  key={q.id}
+                  onClick={() => setSelectedRow(idx)}
+                  className={`p-4 rounded-[1.25rem] border-2 transition-all cursor-pointer group ${
+                    isActive 
+                      ? 'border-indigo-600 bg-indigo-50/50 shadow-md' 
+                      : isDone 
+                        ? 'border-emerald-100 bg-emerald-50/30' 
+                        : 'border-slate-100 hover:border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <span className={`text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider ${
+                      isActive ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'
+                    }`}>
+                      Câu hỏi {idx + 1}
+                    </span>
+                    {isDone ? (
+                      <span className="flex items-center gap-1 text-emerald-600 text-[10px] font-bold">
+                        ĐÃ XONG <CheckCircle className="w-4 h-4" />
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold text-slate-300">
+                        {q.answer.length} KÝ TỰ
+                      </span>
+                    )}
+                  </div>
+                  <p className={`text-sm leading-relaxed transition-colors ${isActive ? 'text-indigo-900 font-bold' : 'text-slate-600'}`}>
+                    {q.question}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+          
+          <div className="mt-6 p-4 bg-amber-50/50 rounded-2xl border-2 border-dashed border-amber-200/50">
+            <div className="flex items-center gap-3 mb-2">
+               <Keyboard className="w-4 h-4 text-amber-500" />
+               <p className="text-[10px] font-black text-amber-600 uppercase">Hướng dẫn</p>
+            </div>
+            <p className="text-[11px] text-amber-700/80 leading-relaxed font-medium">
+              Sử dụng bàn phím để nhập. Nhấn <span className="bg-amber-100 px-1 rounded font-bold">Enter</span> để gửi đáp án. 
+              Mọi đáp án cần nhập <span className="underline decoration-amber-500 underline-offset-2">KHÔNG DẤU</span>.
+            </p>
+          </div>
+        </div>
+      </main>
+
+      <style dangerouslySetInnerHTML={{ __html: `
+        @keyframes shake {
+          0%, 100% { transform: translateX(0); }
+          20% { transform: translateX(-5px); }
+          40% { transform: translateX(5px); }
+          60% { transform: translateX(-5px); }
+          80% { transform: translateX(5px); }
+        }
+        .animate-shake { animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both; }
+        
+        .custom-scrollbar::-webkit-scrollbar {
+          width: 5px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: #e2e8f0;
+          border-radius: 10px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: #cbd5e1;
+        }
+      `}} />
+    </div>
+  );
+};
+
+export default App;
